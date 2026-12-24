@@ -9,6 +9,7 @@ priv struct Frame {
     centroid: u64
     width: u64
     flatness: u64
+    overtones: Vec<u64>
     bins: Vec<i64>
 }
 
@@ -35,6 +36,19 @@ priv fn measure(at: u64, axis: Vec<u64>, move bins: Vec<i64>, image: bool) -> Fr
         second += freq * freq * power
         logs += std.f64.log10(std.num.max(power, 1.0e-20))
     }
+    let overtones: Vec<u64> = []
+    if !image && axis[best] > 0 && bins[best] > -80 {
+        for i in (best + 1)..axis.len() {
+            if bins[i] < bins[best] - 24 { continue }
+            let multiple = (axis[i] + axis[best] / 2) / axis[best]
+            if multiple < 2 || multiple > 10 { continue }
+            let target = multiple * axis[best]
+            let margin = std.num.max(1, target / 50)
+            if axis[i] + margin >= target && axis[i] <= target + margin {
+                if !overtones.contains(target) { overtones.push(target) }
+            }
+        }
+    }
     let n = bins.len().to_f64()
     let mean = first / std.num.max(total, 1.0e-20)
     let variance = second / std.num.max(total, 1.0e-20) - mean * mean
@@ -46,6 +60,7 @@ priv fn measure(at: u64, axis: Vec<u64>, move bins: Vec<i64>, image: bool) -> Fr
         centroid: std.f64.round(mean).to_u64()
         width: std.f64.round(std.f64.sqrt(std.num.max(0.0, variance))).to_u64()
         flatness: std.f64.round(ratio * 100.0).to_u64()
+        overtones: move overtones
         bins: move bins
     }
 }
