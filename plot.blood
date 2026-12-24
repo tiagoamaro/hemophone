@@ -81,7 +81,7 @@ priv fn read_plot(bytes: [u8], opt: Options) -> Spectrum fails { Invalid } {
             let scale = (right-left) * (bottom-top) * (high-low)
             bins.push(((sum * 255 + scale/2) / scale).to_i64())
         }
-        frames.push(measure(col, axis, move bins, true))
+        frames.push(measure(col, axis, move bins))
     }
-    Spectrum { image: true, axis: move axis, frames: move frames }
+    Spectrum { axis: move axis, frames: move frames }
 }

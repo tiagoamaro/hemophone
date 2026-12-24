@@ -11,6 +11,6 @@ Build once from the repository root with `blood pkg fetch && blood build --relea
 4. Omit `--detail` for the JSON matrix. Use `--start 10 --duration 5` for columns 10 through 14.
 5. Read columns left to right and bins bottom to top. Match each bins array to axis. Report intensity in 0–255 units.
 
-The CLI cannot read audio. Never infer seconds, Hz, dB or a species from pixel brightness alone.
+The CLI accepts images only. CSV is an output format. Never infer seconds, Hz, dB or a species from pixel brightness alone.
 Cite the [authors, figure DOI and CC BY 4.0 terms](../../spec/fixtures/papers/README.md)
 when reporting results from the paper fixtures.

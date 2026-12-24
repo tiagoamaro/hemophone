@@ -1,64 +1,37 @@
 namespace hemophone
 
-priv fn kind(f: Frame, image: bool) -> str {
-    if image { return "ridge" }
-    if f.level <= -80 { return "silence" }
-    if f.flatness >= 25 { return "noise" }
-    if f.overtones.len() >= 2 { return "harmonic" }
-    "tone"
-}
-
-priv fn sweep_end(fs: Vec<Frame>, i: u64, hi: u64) -> u64 {
-    if i + 2 >= hi || fs[i].peak == fs[i+1].peak { return i + 1 }
-    let rising = fs[i].peak < fs[i+1].peak
-    let j = i + 1
-    while j < hi && kind(fs[j], false) == "tone" {
-        if fs[j].peak == fs[j-1].peak || (fs[j].peak > fs[j-1].peak) != rising { break }
-        j += 1
-    }
-    if j >= i + 3 { j } else { i + 1 }
-}
-
 priv fn emit(mut out: str, format: str, tag: str, start: u64, end: u64, f: Frame, count: u64, first: u64, last: u64) {
-    let harmonics = std.json.encode(f.overtones)
     let detail = tag == "frame" || tag == "spectrum"
     let values = if tag == "spectrum" { std.json.encode(f.bins) } else { "[]" }
     if format == "hem" {
         out.push("$start..$end $tag")
         if tag == "summary" { out.push(" frames=$count") }
-        if tag != "silence" { out.push(" peak=${f.peak} level=${f.level}") }
+        out.push(" peak=${f.peak} level=${f.level}")
         if detail { out.push(" centroid=${f.centroid} width=${f.width} flatness_pct=${f.flatness}") }
-        if tag == "sweep" { out.push(" from=$first to=$last") }
-        if tag == "harmonic" { out.push(" harmonics=$harmonics") }
         if tag == "spectrum" { out.push(" bins=$values") }
         out.push("\n")
     } else if format == "json" {
         if !out.ends_with("[") { out.push(",") }
         out.push("{\"kind\":\"$tag\",\"start\":$start,\"end\":$end,\"frames\":$count,\"peak\":${f.peak},\"level\":${f.level}")
         if detail { out.push(",\"centroid\":${f.centroid},\"width\":${f.width},\"flatness_pct\":${f.flatness}") }
-        if tag == "sweep" { out.push(",\"from\":$first,\"to\":$last") }
-        if tag == "harmonic" { out.push(",\"harmonics\":$harmonics") }
         if tag == "spectrum" { out.push(",\"bins\":$values") }
         out.push("}")
     } else {
         out.push("$tag,$start,$end,$count,${f.peak},${f.level}")
         if detail { out.push(",${f.centroid},${f.width},${f.flatness}") } else { out.push(",,,") }
-        out.push(",$first,$last,\"$harmonics\",\"$values\"\n")
+        out.push(",$first,$last,\"[]\",\"$values\"\n")
     }
 }
 
 priv fn report(data: Spectrum, opt: Options) -> str fails { Invalid } {
-    let time = if data.image { "column" } else { "ms" }
-    let freq = if data.image { "bin" } else { "Hz" }
-    let unit = if data.image { "intensity" } else { "dBFS" }
     let modes = opt.detail.split(",")
     let axis = if modes.contains("spectrum") { std.json.encode(data.axis) } else { "[]" }
     let out = if opt.format == "json" {
-        "{\"hem\":1,\"time\":\"$time\",\"frequency\":\"$freq\",\"level\":\"$unit\",\"axis\":$axis,\"records\":["
+        "{\"hem\":1,\"time\":\"column\",\"frequency\":\"bin\",\"level\":\"intensity\",\"axis\":$axis,\"records\":["
     } else if opt.format == "csv" {
-        "kind,start_$time,end_$time,frames,peak_$freq,level_$unit,centroid_$freq,width_$freq,flatness_pct,first_peak,last_peak,harmonics,\"bins_$axis\"\n"
+        "kind,start_column,end_column,frames,peak_bin,level_intensity,centroid_bin,width_bin,flatness_pct,first_peak,last_peak,harmonics,\"bins_$axis\"\n"
     } else {
-        let line = "HEM 1 time=$time frequency=$freq level=$unit\n"
+        let line = "HEM 1 time=column frequency=bin level=intensity\n"
         if axis != "[]" { line.push("axis=$axis\n") }
         line
     }
@@ -68,12 +41,11 @@ priv fn report(data: Spectrum, opt: Options) -> str fails { Invalid } {
     let hi = lo
     while hi < fs.len() && fs[hi].at - opt.start < opt.duration { hi += 1 }
     if lo == hi { fail Invalid { reason: "empty selection" } }
-    let step = if fs.len() > 1 { fs[fs.len()-1].at - fs[fs.len()-2].at } else if data.image { 1 } else { 20 }
     for mode in modes {
         let i = lo
         while i < hi {
             let tag = match mode {
-                "events" => kind(fs[i], data.image)
+                "events" => "ridge"
                 "frames" => "frame"
                 "summary" => "summary"
                 _ => "spectrum"
@@ -82,31 +54,12 @@ priv fn report(data: Spectrum, opt: Options) -> str fails { Invalid } {
             let j = i + 1
             while j < hi {
                 if mode == "events" {
-                    if kind(fs[j], data.image) != tag { break }
-                    if tag != "silence" && tag != "noise" && fs[j].peak != fs[i].peak { break }
+                    if fs[j].peak != fs[i].peak { break }
                 } else if mode != "summary" { break }
                 if fs[j].level > fs[best].level { best = j }
                 j += 1
             }
-            if tag == "tone" && j == i + 1 {
-                j = sweep_end(fs, i, hi)
-                if j > i + 1 {
-                    tag = "sweep"
-                    for k in (i+1)..j {
-                        if fs[k].level > fs[best].level { best = k }
-                    }
-                }
-            }
-            if tag == "tone" && j >= i + 3 && best == i && fs[i].level - fs[j-1].level >= 12 {
-                tag = "resonance"
-            }
-            if (tag == "tone" || tag == "noise") && j == i + 1 && i > lo && j < hi &&
-                fs[i].level - fs[i-1].level >= 18 && fs[i].level - fs[j].level >= 18 {
-                tag = "transient"
-            }
-            let end = if j < fs.len() { fs[j].at } else { fs[j-1].at + step }
-            if end - opt.start > opt.duration { end = opt.start + opt.duration }
-            emit(mut out, opt.format, tag, fs[i].at, end, fs[best], j-i, fs[i].peak, fs[j-1].peak)
+            emit(mut out, opt.format, tag, fs[i].at, fs[j-1].at + 1, fs[best], j-i, fs[i].peak, fs[j-1].peak)
             if out.len() > opt.budget { fail Invalid { reason: "byte budget exceeded, reduce detail or duration" } }
             i = j
         }

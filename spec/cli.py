@@ -28,25 +28,10 @@ class Interface(unittest.TestCase):
             digest, name = line.split()
             self.assertEqual(hashlib.sha256((PAPERS / name).read_bytes()).hexdigest(), digest)
 
-    def test_published_spectra(self):
-        # Each DOI suffix maps to the authors and panel in fixtures/papers/README.md.
-        for doi, column, peak, level in [
-            ("pone.0146790", 45, 3, 167),
-            ("pbio.3000658", 31, 4, 241),
-            ("pcbi.1005995", 24, 10, 155),
-        ]:
-            path = PAPERS / f"{doi}.g001.csv"
-            with self.subTest(doi=doi):
-                self.assertEqual(invoke(path, "--detail", "summary"),
-                                 "HEM 1 time=column frequency=bin level=intensity\n"
-                                 f"0..48 summary frames=48 peak={peak} level={level}\n")
-                got = json.loads(invoke("-", "--format", "json", "--detail", "spectrum",
-                                        data=path.read_bytes()))
-                rows = list(csv.reader(path.read_text().splitlines()))
-                self.assertEqual(got["axis"], list(map(int, rows[0][1:])))
-                self.assertEqual([r["bins"] for r in got["records"]],
-                                 [list(map(int, row[1:])) for row in rows[1:]])
-                self.assertEqual(got["records"][column]["level"], level)
+    def test_input_must_be_an_image(self):
+        invoke(PAPERS / "pone.0146790.g001.csv", success=False)
+        invoke("-", data=b"time_ms,100,200\n0,-90,-90\n", success=False)
+        invoke(PAPERS / "pone.0146790.g001.png", "--input", "spectrogram", success=False)
 
     def test_png_panels(self):
         # Independent box-filter references and credits in fixtures/papers/README.md.
@@ -105,16 +90,18 @@ class Interface(unittest.TestCase):
                            16, 1, 1, 8000, 16000, 2, 16, b"data", 2, 0)
         invoke("-", data=data, success=False)
 
-    def test_csv_selection(self):
-        rows = invoke("-", "--start", "0.02s", "--duration", "10ms", "--format", "csv",
-                      "--detail", "frames", data=b"time_ms,100,200\n0,-90,-90\n20,-10,-60\n")
+    def test_csv_output(self):
+        path = PAPERS / "pone.0146790.g001.png"
+        rows = invoke(path, "--crop", "70,935,475,460", "--invert", "--start", "45",
+                      "--duration", "1", "--format", "csv", "--detail", "frames")
         row, = csv.DictReader(rows.splitlines())
-        self.assertEqual((row["start_ms"], row["end_ms"], row["peak_Hz"]), ("20", "30", "100"))
+        self.assertEqual(row["harmonics"], "[]")
+        self.assertEqual((row["start_column"], row["end_column"], row["peak_bin"]), ("45", "46", "3"))
 
     def test_rejections(self):
         for source in [b"", b"RIFFbroken", b"time_ms,100\n0,nan", b"time_ms,100\n1,0\n0,-1"]:
             invoke("-", data=source, success=False)
-        invoke("-", "--max-tokens", "4", data=b"time_ms,100\n0,-5", success=False)
+        invoke("-", "--max-tokens", "4", data=(PAPERS / "pbio.3000658.g001.png").read_bytes(), success=False)
         invoke("-", "--detail", "unknown", data=b"", success=False)
 
 

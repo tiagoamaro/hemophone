@@ -1,13 +1,14 @@
 namespace hemophone
 
-test "finds the peak without interpreting intensity as decibels" {
-    let data = parse_table("column,1,2,3\n0,3,19,4\n")?
-    assert data.image
-    assert data.frames[0].peak == 2
-    assert data.frames[0].level == 19
+test "report the strongest bin and preserve intensities" {
+    let f = measure(0, [1, 2, 3], [3, 19, 4])
+    assert f.peak == 2
+    assert f.level == 19
+    assert f.centroid == 2
 }
 
-test "rejects ambiguous axes and missing cells" {
-    assert (try parse_table("time_ms,220,220\n0,-5,-3")).is_err()
-    assert (try parse_table("time_ms,220,440\n0,-5")).is_err()
+test "a blank column has zero intensity and width" {
+    let f = measure(0, [1, 2], [0, 0])
+    assert f.level == 0
+    assert f.width == 0
 }

@@ -1,9 +1,9 @@
-![Hemophone – a heart-shaped gramophone turning sound into text](docs/banner.png)
+![Hemophone – a heart-shaped gramophone illustrating Hemophone](docs/banner.png)
 
 # Hemophone
 
-Hemophone reads a **spectrogram image** and writes **JSON** for text-only
-models. It runs locally and offline. It does not accept audio recordings.
+Hemophone converts **spectrogram images to JSON** for text-only language models.
+It accepts images only and runs offline. It is written in Blood.
 
 ## Quickstart for agents
 
@@ -61,10 +61,9 @@ Exclude axes, annotations and colour bars from your crop.
 | `--max-tokens N` | Enforce a conservative ASCII byte limit. No model tokenizer runs. |
 
 Use `-` to read stdin. The decoder limits images to 24 million pixels.
-Stdin is buffered up to 64 MiB. Numerical CSV tables remain supported for
-comparison with existing data. A `column` header denotes intensity by bin.
-A `time_ms` header denotes supplied dBFS values by Hz. CSV inputs default
-to HEM events. Use `--format json --detail spectrum` for the matrix.
+Stdin is buffered up to 64 MiB. Audio files and numerical tables are rejected.
+CSV is an optional output format. The CSVs in the fixtures folder are test
+references.
 
 [Agent skill](skills/hemophone/SKILL.md) · [Fixture credits and transformations](spec/fixtures/papers/README.md)
 
@@ -81,7 +80,7 @@ python3 spec/cli.py
 The CLI suite compares 3,456 cells from three published PNGs with independent
 ImageMagick reference tables. Each panel must have a mean absolute error
 below two intensity units. Tests also cover orientation, inversion, crop
-bounds, malformed input, stdin and rejection of WAV files.
+bounds, malformed input, stdin and rejection of WAV and CSV inputs.
 
 ## Benchmark
 

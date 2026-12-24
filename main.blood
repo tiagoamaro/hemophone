@@ -5,21 +5,17 @@ priv struct Options {
     crop: str = ""
     invert: bool = false
     normalize: bool = false
-    input: str = "auto"
-    format: str = "hem"
-    detail: str = "events"
+    format: str = "json"
+    detail: str = "spectrum"
     start: u64 = 0
     duration: u64 = std.u64.MAX
     budget: u64 = std.u64.MAX
 }
 
 priv fn number(value: str) -> u64 fails { Invalid } {
-    let ms = value.ends_with("ms")
-    let seconds = !ms && value.ends_with("s")
-    let suffix: u64 = if ms { 2 } else if seconds { 1 } else { 0 }
-    let v = std.num.parse_f64(value[0..value.len() - suffix]) ?? -1.0
-    if !v.is_finite() || v < 0.0 || v > 1.0e12 { fail Invalid { reason: "invalid number" } }
-    std.f64.round(if seconds { v * 1000.0 } else { v }).to_u64()
+    std.num.parse_u64(value) catch {
+        _ => fail Invalid { reason: "expected an integer column count" }
+    }
 }
 
 priv fn options(args: Vec<str>) -> Options fails { Invalid } {
@@ -50,15 +46,14 @@ priv fn options(args: Vec<str>) -> Options fails { Invalid } {
             "--crop" => opt.crop = value.clone()
             "--format" => opt.format = value.clone()
             "--detail" => opt.detail = value.clone()
-            "--input" => opt.input = value.clone()
             "--start" => opt.start = number(value)?
             "--duration" => opt.duration = number(value)?
             "--max-tokens" => opt.budget = std.num.parse_u64(value) ?? 0
             _ => fail Invalid { reason: "unknown option $key" }
         }
     }
-    if !"hem,json,csv".split(",").contains(opt.format) || !"auto,image,spectrogram".split(",").contains(opt.input) {
-        fail Invalid { reason: "unknown format or input" }
+    if !"hem,json,csv".split(",").contains(opt.format) {
+        fail Invalid { reason: "unknown format" }
     }
     for mode in opt.detail.split(",") {
         if !"summary,events,frames,spectrum".split(",").contains(mode) {
@@ -73,21 +68,7 @@ priv fn execute(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Inva
     let bytes = if opt.path == "-" {
         std.bytes.Bytes.into_vec(std.sys.Stdio.read_all_bytes(67108864)?)
     } else { std.sys.Fs.read(opt.path)? }
-    let raster = opt.input == "image" || (opt.input == "auto" && bytes.len() >= 4 &&
-        (std.bytes.load_u32_le(bytes, 0) == 0x474e5089 || (bytes[0] == 255 && bytes[1] == 216)))
-    if !raster && (opt.invert || opt.normalize || !opt.crop.is_empty()) {
-        fail Invalid { reason: "plot options require an image" }
-    }
-    let data = if raster {
-        if !args.contains("--format") { opt.format = "json" }
-        if !args.contains("--detail") { opt.detail = "spectrum" }
-        read_plot(bytes, opt)?
-    } else {
-        let text = std.text.from_utf8(bytes) catch {
-            std.Malformed { .. } => fail Invalid { reason: "expected PNG, JPEG or numerical CSV" }
-        }
-        parse_table(text)?
-    }
+    let data = read_plot(bytes, opt)?
     std.sys.Stdio.write_out(report(data, opt)?)?
 }
 
@@ -95,7 +76,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.contains("--help") || args.is_empty() {
-            std.sys.Stdio.eprintln("hemophone FILE|- [--input auto|image|spectrogram] [--crop x,y,width,height] [--invert] [--normalize] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start TIME] [--duration TIME] [--max-tokens N]")
+            std.sys.Stdio.eprintln("hemophone IMAGE|- [--crop x,y,width,height] [--invert] [--normalize] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start COLUMNS] [--duration COLUMNS] [--max-tokens N]")
             return 0
         }
         try {

@@ -1,20 +1,21 @@
 namespace hemophone
 
-test "distinguish an isolated spike, harmonic stack and a rising sweep" {
-    let data = parse_table("time_ms,100,200,300,400\n0,-95,-95,-95,-95\n20,-6,-7,-6,-7\n40,-90,-90,-90,-90\n60,-9,-80,-14,-12\n80,-6,-80,-80,-80\n100,-80,-7,-80,-80\n120,-80,-80,-8,-80")?
-    let text = report(data, Options {})?
-    assert text.contains("20..40 transient")
-    assert text.contains("60..80 harmonic")
-    assert text.contains("80..140 sweep peak=100 level=-6 from=100 to=300")
+test "merge adjacent columns with the same strongest bin" {
+    let axis: Vec<u64> = [1, 2]
+    let data = Spectrum {
+        frames: [measure(0, axis, [4, 9]), measure(1, axis, [3, 15]), measure(2, axis, [30, 0])]
+        axis: move axis
+    }
+    let text = report(data, Options { format: "hem", detail: "events" })?
+    assert text == "HEM 1 time=column frequency=bin level=intensity\n0..2 ridge peak=2 level=15\n2..3 ridge peak=1 level=30\n"
 }
 
-test "identify a decaying peak" {
-    let data = parse_table("time_ms,200,400\n0,-4,-80\n20,-12,-80\n40,-28,-80")?
-    assert report(data, Options {})?.contains("0..60 resonance")
+test "default to the JSON matrix" {
+    let opt = options(["plot.png"])?
+    assert opt.format == "json"
+    assert opt.detail == "spectrum"
 }
 
-test "merge stable peaks and retain the silence boundary" {
-    let data = parse_table("time_ms,100,200\n0,-90,-90\n20,-10,-70\n40,-9,-75")?
-    let text = report(data, Options {})?
-    assert text == "HEM 1 time=ms frequency=Hz level=dBFS\n0..20 silence\n20..60 tone peak=100 level=-9\n"
+test "reject time units for uncalibrated image columns" {
+    assert (try options(["plot.png", "--duration", "2s"])).is_err()
 }
