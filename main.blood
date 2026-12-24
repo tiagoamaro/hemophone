@@ -3,6 +3,8 @@ namespace hemophone
 priv struct Options {
     path: str = "-"
     crop: str = ""
+    columns: u64 = 48
+    bins: u64 = 24
     invert: bool = false
     normalize: bool = false
     format: str = "json"
@@ -18,10 +20,18 @@ priv fn number(value: str) -> u64 fails { Invalid } {
     }
 }
 
+priv fn dimension(value: str) -> u64 fails { Invalid } {
+    let size = std.num.parse_u64(value) ?? 0
+    if size == 0 { fail Invalid { reason: "expected a positive integer dimension" } }
+    size
+}
+
 priv fn options(args: Vec<str>) -> Options fails { Invalid } {
     let opt = Options {}
     let i: u64 = 0
     let seen = false
+    let combined = false
+    let separate = false
     while i < args.len() {
         let key = args[i]
         i += 1
@@ -43,6 +53,27 @@ priv fn options(args: Vec<str>) -> Options fails { Invalid } {
         let value = args[i]
         i += 1
         match key {
+            "--resolution" => {
+                if combined { fail Invalid { reason: "duplicate --resolution" } }
+                combined = true
+                if value == "native" {
+                    opt.columns = std.u64.MAX
+                    opt.bins = std.u64.MAX
+                } else {
+                    let parts = value.split("x")
+                    if parts.len() != 2 { fail Invalid { reason: "expected WIDTHxHEIGHT or native" } }
+                    opt.columns = dimension(parts[0])?
+                    opt.bins = dimension(parts[1])?
+                }
+            }
+            "--columns" => {
+                separate = true
+                opt.columns = dimension(value)?
+            }
+            "--bins" => {
+                separate = true
+                opt.bins = dimension(value)?
+            }
             "--crop" => opt.crop = value.clone()
             "--format" => opt.format = value.clone()
             "--detail" => opt.detail = value.clone()
@@ -51,6 +82,9 @@ priv fn options(args: Vec<str>) -> Options fails { Invalid } {
             "--max-tokens" => opt.budget = std.num.parse_u64(value) ?? 0
             _ => fail Invalid { reason: "unknown option $key" }
         }
+    }
+    if combined && separate {
+        fail Invalid { reason: "use --resolution or separate --columns and --bins" }
     }
     if !"hem,json,csv".split(",").contains(opt.format) {
         fail Invalid { reason: "unknown format" }
@@ -76,7 +110,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.contains("--help") || args.is_empty() {
-            std.sys.Stdio.eprintln("hemophone IMAGE|- [--crop x,y,width,height] [--invert] [--normalize] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start COLUMNS] [--duration COLUMNS] [--max-tokens N]")
+            std.sys.Stdio.eprintln("hemophone IMAGE|- [--resolution WIDTHxHEIGHT|native] [--columns N] [--bins N] [--crop x,y,width,height] [--invert] [--normalize] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start COLUMNS] [--duration COLUMNS] [--max-tokens N]")
             return 0
         }
         try {

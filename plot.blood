@@ -40,8 +40,8 @@ priv fn read_plot(bytes: [u8], opt: Options) -> Spectrum fails { Invalid } {
         _ => fail Invalid { reason: "invalid, unsupported or oversized image" }
     }
     let box = panel(opt.crop, pic.w.to_u64(), pic.h.to_u64())?
-    let cols = std.num.min(box.w, 48)
-    let rows = std.num.min(box.h, 24)
+    let cols = std.num.min(box.w, opt.columns)
+    let rows = std.num.min(box.h, opt.bins)
     let low: u64 = 0
     let high: u64 = 65535
     if opt.normalize {

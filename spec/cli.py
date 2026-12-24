@@ -77,6 +77,8 @@ class Interface(unittest.TestCase):
         self.assertEqual([r["bins"] for r in result["records"]], [[128, 0], [32, 255]])
         self.assertEqual(json.loads(invoke("-", "--crop", "1,0,1,2", "--invert",
                                            data=image))["records"][0]["bins"], [223, 0])
+        small = json.loads(invoke("-", "--resolution", "1x2", data=image))
+        self.assertEqual(small["records"][0]["bins"], [80, 128])
         invoke("-", "--crop", "1,1,2,1", data=image, success=False)
         invoke("-", data=image[:30], success=False)
         transparent = (image[:8]
@@ -84,6 +86,34 @@ class Interface(unittest.TestCase):
                        + chunk(b"IDAT", zlib.compress(bytes([0, 255, 255, 255, 0])))
                        + chunk(b"IEND", b""))
         self.assertEqual(json.loads(invoke("-", data=transparent))["records"][0]["bins"], [0])
+
+    def test_resolution(self):
+        path = PAPERS / "pone.0146790.g001.png"
+        for flags, columns, bins in [
+            ([], 48, 24),
+            (["--resolution", "native"], 160, 80),
+            (["--resolution", "128x64"], 128, 64),
+            (["--columns", "96"], 96, 24),
+            (["--bins", "72"], 48, 72),
+            (["--columns", "128", "--bins", "40"], 128, 40),
+            (["--resolution", "512x256"], 160, 80),
+        ]:
+            with self.subTest(flags=flags):
+                result = json.loads(invoke(path, "--crop", "70,935,160,80", *flags))
+                self.assertEqual(len(result["records"]), columns)
+                self.assertEqual(result["axis"], list(range(1, bins + 1)))
+                self.assertTrue(all(len(r["bins"]) == bins for r in result["records"]))
+
+    def test_resolution_errors(self):
+        path = PAPERS / "pone.0146790.g001.png"
+        for flags in [
+            ["--resolution", "48"], ["--resolution", "1x2x3"],
+            ["--resolution", "0x24"], ["--columns", "0"], ["--bins", "-1"],
+            ["--bins", "3", "--resolution", "native"],
+            ["--resolution", "1x1", "--columns", "2"],
+        ]:
+            with self.subTest(flags=flags):
+                invoke(path, *flags, success=False)
 
     def test_audio_is_out_of_scope(self):
         data = struct.pack("<4sI4s4sIHHIIHH4sIh", b"RIFF", 38, b"WAVE", b"fmt ",

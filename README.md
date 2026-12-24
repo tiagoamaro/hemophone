@@ -39,9 +39,26 @@ one record per column. Pair each value in `records[i].bins` with the bin
 number at the same position in `axis`. Column 0 starts on the left. Bin 1
 starts at the bottom. Intervals include `start` and exclude `end`.
 
+## Choosing a resolution
+
+The default grid has 48 time columns and 24 frequency bins. Increase columns
+to separate short marks or bins to separate nearby horizontal lines.
+
+```sh
+./hemophone spectrogram.png --resolution 128x64
+./hemophone spectrogram.png --columns 128 --bins 256
+./hemophone spectrogram.png --resolution native > full.json
+```
+
+Use either `--resolution WIDTHxHEIGHT` or individual `--columns` and `--bins`.
+An omitted dimension keeps its default. Sizes must be positive integers.
+Hemophone crops first and caps each dimension at the available pixels.
+`native` gives one intensity value per pixel of the crop. Large grids can
+produce large JSON files. Start with a small crop when inspecting fine detail.
+
 ## Reading a plot
 
-Hemophone averages pixel brightness into at most 48 columns × 24 bins.
+Hemophone averages pixel brightness within each grid cell.
 The score ranges from 0 to 255. Use plots where brightness tracks signal
 strength. A rainbow palette can map very different values to similar brightness.
 The program cannot infer Hz, seconds or dB from tick labels or legends.
