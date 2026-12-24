@@ -65,7 +65,8 @@ priv fn execute(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Inva
     } else { std.sys.Fs.read(opt.path)? }
     let wav = opt.input == "wav" || (opt.input == "auto" && bytes.len() >= 4 && std.text.from_utf8_lossy(bytes[0..4]) == "RIFF")
     let data = if wav {
-        read_wave(bytes, opt.hop)?
+        if opt.path == "-" { finish_pipe(mut bytes) }
+        read_wave(bytes, opt)?
     } else {
         let text = std.text.from_utf8(bytes) catch {
             std.Malformed { .. } => fail Invalid { reason: "expected WAV or numerical CSV" }

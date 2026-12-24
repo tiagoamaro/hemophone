@@ -1,7 +1,7 @@
 namespace hemophone
 
 test "digital silence has a stable floor including the short final frame" {
-    let data = analyze([0.0, 0.0, 0.0], 8000, 20)?
+    let data = analyze([0.0, 0.0, 0.0], 8000, Options {})?
     assert data.frames.len() == 1
     assert data.frames[0].level == -120
 }
@@ -11,7 +11,7 @@ test "resolve a 1 kHz calibration signal at 8 kHz" {
     for i in 0..1024 {
         samples.push((0.5 * std.f64.cos(i.to_f64() * 0.7853981633974483)).to_f32())
     }
-    let data = analyze(samples, 8000, 20)?
+    let data = analyze(samples, 8000, Options {})?
     assert data.frames[0].peak == 1000
     assert data.frames[0].level == -6
     assert data.frames[1].at == 20

@@ -55,6 +55,16 @@ class Interface(unittest.TestCase):
         self.assertEqual(invoke("-", data=buf.getvalue()),
                          "HEM 1 time=ms frequency=Hz level=dBFS\n0..45 silence\n")
 
+    def test_pipe_with_unknown_lengths(self):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as wav:
+            wav.setparams((1, 2, 8000, 0, "NONE", ""))
+            wav.writeframes(bytes(8000 * 2))
+        data = bytearray(buf.getvalue())
+        data[4:8] = data[40:44] = b"\xff" * 4
+        self.assertEqual(invoke("-", "--start", "55ms", "--duration", "50ms", data=data),
+                         "HEM 1 time=ms frequency=Hz level=dBFS\n60..105 silence\n")
+
     def test_csv_selection(self):
         rows = invoke("-", "--start", "0.02s", "--duration", "10ms", "--format", "csv",
                       "--detail", "frames", data=b"time_ms,100,200\n0,-90,-90\n20,-10,-60\n")

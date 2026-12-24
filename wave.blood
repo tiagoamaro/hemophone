@@ -1,13 +1,30 @@
 namespace hemophone
 
-priv fn read_wave(bytes: [u8], hop_ms: u64) -> Spectrum fails { Invalid } {
+// Non-seekable WAV writers leave both sizes unknown until EOF.
+priv fn finish_pipe(mut bytes: Vec<u8>) {
+    let n = bytes.len()
+    if n < 44 || std.bytes.load_u32_le(bytes, 4) != std.u32.MAX { return }
+    let pos: u64 = 12
+    while pos + 8 <= n {
+        let size = std.bytes.load_u32_le(bytes, pos + 4)
+        if size == std.u32.MAX && std.bytes.load_u32_le(bytes, pos) == 0x61746164 {
+            std.bytes.store_u32_le(mut bytes.items, 4, (n - 8).to_u32())
+            std.bytes.store_u32_le(mut bytes.items, pos + 4, (n - pos - 8).to_u32())
+            return
+        }
+        pos += 8 + size.to_u64() + (size.to_u64() % 2)
+    }
+}
+
+priv fn read_wave(bytes: [u8], opt: Options) -> Spectrum fails { Invalid } {
     let clip = audio.decode_wav_mono(bytes) catch {
         audio.Error { .. } => fail Invalid { reason: "invalid or unsupported WAV" }
     }
-    analyze(clip.samples, clip.sample_rate.to_u64(), hop_ms)?
+    analyze(clip.samples, clip.sample_rate.to_u64(), opt)?
 }
 
-priv fn analyze(samples: Vec<f32>, rate: u64, hop_ms: u64) -> Spectrum fails { Invalid } {
+priv fn analyze(samples: Vec<f32>, rate: u64, opt: Options) -> Spectrum fails { Invalid } {
+    let hop_ms = opt.hop
     if rate < 1000 || rate > 384000 || samples.is_empty() || hop_ms < 1 || hop_ms > 1000 {
         fail Invalid { reason: "expected nonempty audio, 1–384 kHz rate and 1–1000 ms hop" }
     }
@@ -28,8 +45,10 @@ priv fn analyze(samples: Vec<f32>, rate: u64, hop_ms: u64) -> Spectrum fails { I
         im.push(0.0)
     }
     let frames: Vec<Frame> = []
-    let at: u64 = 0
-    while at * rate / 1000 < samples.len() {
+    let end_ms = (samples.len() * 1000 + rate - 1) / rate
+    let keep_bins = opt.detail.contains("spectrum")
+    let at = ((opt.start + hop_ms - 1) / hop_ms) * hop_ms
+    while at < end_ms && at - opt.start < opt.duration {
         let center = at * rate / 1000
         let gain = 0.0
         for j in 0..size {
@@ -52,9 +71,10 @@ priv fn analyze(samples: Vec<f32>, rate: u64, hop_ms: u64) -> Spectrum fails { I
             let amp = scale * std.f64.sqrt(x*x + y*y) / gain
             bins.push(std.f64.round(20.0 * std.f64.log10(std.num.max(amp, 0.000001))).to_i64())
         }
-        frames.push(measure(at, axis, move bins, false))
+        let frame = measure(at, axis, move bins, false)
+        if !keep_bins { frame.bins = [] }
+        frames.push(move frame)
         at += hop_ms
     }
-    let end_ms = (samples.len() * 1000 + rate - 1) / rate
-    Spectrum { image: false, axis: move axis, frames: move frames, end_ms }
+    Spectrum { image: false, axis: move axis, frames: move frames, end_ms: std.num.min(end_ms, at) }
 }
