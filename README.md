@@ -103,6 +103,29 @@ Python uses only the standard library. The CLI checks include all 3,456 cells
 from the [three credited figures](spec/fixtures/papers/README.md), fixture hashes,
 WAV pipes, timestamps, invalid inputs and exact text output.
 
+## Benchmark
+
+The release binary processed ten seconds of mono PCM in **42.71 ms** in
+events mode, about **234× real time** on this workload.
+
+| Input | Detail | Median | Min–max | Output bytes |
+| --- | --- | ---: | ---: | ---: |
+| 48 × 24 [bat table](https://doi.org/10.1371/journal.pbio.3000658.g001) | summary | 6.90 ms | 6.31–11.44 ms | 89 |
+| 10 s WAV | events | 42.71 ms | 35.37–44.99 ms | 72 |
+| 10 s WAV | frames | 41.63 ms | 37.37–45.58 ms | 39,545 |
+| 10 s WAV | spectrum | 42.21 ms | 39.58–47.91 ms | 2,100,226 |
+
+Apple M4 Pro, macOS 27.3, Blood 0.0.21, Python 3.15.3. The executable
+was 301,190 bytes. Run `python3 bench/run.py` after the release build.
+Each row uses one warm-up and 15 fresh processes. Timing covers process
+startup, stdin transfer, analysis and stdout capture. The script checks
+every output against the warm-up. It generates the inputs outside the timer.
+
+The WAV contains seeded random 16-bit samples at 48 kHz with a 20 ms hop.
+Steady noise compresses to a single event. Recordings with many transitions
+will produce more text. The bat table comes from Weineck, García-Rosales
+and Hechavarría (2020), [figure 1c, CC BY 4.0](spec/fixtures/papers/README.md).
+
 ## License
 
 The code is [MIT licensed](LICENSE). The [published figures and derived
