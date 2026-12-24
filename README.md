@@ -1,3 +1,5 @@
+> Note: this was a thought experiment with what Blood could do quite fast, but generating huge outputs for smaller models to read isn't smart. Using specialized image models for spectrogram reading is smarter than trying to convert this to text. Still interesting that Astra 6.3 could generate this repository so quickly, given Blood being a very new programming language (probably due to its Rust similarity).
+
 ![Hemophone – a heart-shaped gramophone illustrating Hemophone](docs/banner.png)
 
 # Hemophone
