@@ -2,5 +2,7 @@ Package {
     name: "hemophone"
     version: "0.1.0"
     entry: "hemophone.main"
-    deps: [Dep { name: "audio", source: .Blood, caps: [.Fs] }]
+    deps: [
+        Dep { name: "image", source: .Blood }
+    ]
 }

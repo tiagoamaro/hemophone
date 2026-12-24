@@ -1,93 +1,72 @@
 ![Hemophone – a heart-shaped gramophone turning sound into text](docs/banner.png)
 
-Hemophone converts audio and numerical spectrograms to text for language models.
-Written in [Blood](https://github.com/anomalyco/blood). The standalone executable
-runs offline. It reports measurements and acoustic patterns. It does not
-transcribe speech or identify the source of a sound.
+# Hemophone
+
+Hemophone reads a **spectrogram image** and writes **JSON** for text-only
+models. It runs locally and offline. It does not accept audio recordings.
 
 ## Quickstart for agents
 
-Use Blood 0.0.21 and Clang 16+. The first build downloads Blood's audio package.
-From the repository root, run
+```sh
+./hemophone spectrogram.png > spectrum.json
+```
+
+Use a PNG or JPEG containing just the plot. Time runs left to right and
+frequency increases upwards. Use `--invert` for dark marks on a pale background.
+For a paper with several panels, select the plot with `--crop x,y,width,height`.
+Coordinates are pixels measured from the top left of the original image.
+
+Build once with [Blood](https://github.com/anomalyco/blood) 0.0.21 and Clang 16+.
+The only package dependency is Blood's `image` library.
 
 ```sh
 blood pkg fetch
 blood build --release -o hemophone
-./hemophone spec/fixtures/papers/pbio.3000658.g001.csv --detail summary
+./hemophone spec/fixtures/papers/pone.0146790.g001.png \
+  --crop 70,935,475,460 --invert --detail summary
 ```
 
-Expected output for [Weineck, García-Rosales and Hechavarría, 2020, figure 1c](https://doi.org/10.1371/journal.pbio.3000658.g001)
-([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), [crop and conversion](spec/fixtures/papers/README.md))
+This example uses [Priyadarshani et al. (2016), figure 1b](https://doi.org/10.1371/journal.pone.0146790.g001)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Hemophone crops,
+inverts and samples the plot. The summary reports its brightest cell after inversion.
 
-```text
-HEM 1 time=column frequency=bin level=intensity
-0..48 summary frames=48 peak=4 level=241
+```json
+{"hem":1,"time":"column","frequency":"bin","level":"intensity","axis":[],"records":[{"kind":"summary","start":0,"end":48,"frames":48,"peak":3,"level":167}]}
 ```
 
-The strongest pixel score was 241 in bin 4. Inspect columns 30–32 with
-`--start 30 --duration 3 --detail frames`. Keep these units when reporting the result.
+Omit `--detail summary` for the complete matrix. The default JSON contains
+one record per column. Pair each value in `records[i].bins` with the bin
+number at the same position in `axis`. Column 0 starts on the left. Bin 1
+starts at the bottom. Intervals include `start` and exclude `end`.
 
-For a recording, start with events. Ask for individual frames only where needed.
+## Reading a plot
 
-```sh
-./hemophone recording.wav --detail summary,events
-./hemophone recording.wav --start 1s --duration 200ms --detail frames --format json
-./hemophone recording.wav --start 1s --duration 40ms --detail spectrum --format csv
-ffmpeg -v error -i recording.flac -f wav - | ./hemophone -
-```
+Hemophone averages pixel brightness into at most 48 columns × 24 bins.
+The score ranges from 0 to 255. Use plots where brightness tracks signal
+strength. A rainbow palette can map very different values to similar brightness.
+The program cannot infer Hz, seconds or dB from tick labels or legends.
+Exclude axes, annotations and colour bars from your crop.
 
-[Agent skill](skills/hemophone/SKILL.md) · [Published fixture sources](spec/fixtures/papers/README.md)
-
-## Input and output
-
-Pass a filename or `-` for stdin. Auto-detection recognizes RIFF WAV and
-numeric CSV. Override with `--input wav` or `--input spectrogram`.
-CSV requires increasing integer coordinates and one row per frame.
-
-```csv
-time_ms,100,200
-0,-90,-90
-20,-10,-70
-40,-9,-75
-```
-
-The first row lists Hz after `time_ms`. Cells hold dBFS rounded to whole dB.
-Use `column` instead for plot samples with bin indices and 0–255 intensity.
-Source PNGs are visual references. Feed their derived CSVs to the CLI.
-
-Default HEM output for the example
-
-```text
-HEM 1 time=ms frequency=Hz level=dBFS
-0..20 silence
-20..60 tone peak=100 level=-9
-```
-
-| Option | Meaning |
+| Option | Purpose |
 | --- | --- |
-| `--format hem\|json\|csv` | Compact text by default. JSON includes units and records. |
-| `--detail summary` | Frame count and strongest bin in the selection. |
-| `--detail events` | Default. Merge neighbouring frames and report the strongest member. |
-| `--detail frames` | Peak, level, centroid, spectral width and flatness percentage. |
-| `--detail spectrum` | Add the axis and all bin values. Combine modes with commas. |
-| `--resolution 20ms` | WAV frame spacing, 1–1000 ms. Larger hops can miss short events. |
-| `--start 0 --duration 1s` | Select frame centres in a half-open interval. Bare counts mean milliseconds or image columns. |
-| `--max-tokens N` | Conservative ASCII byte cap. No tokenizer runs. Oversized reports fail without partial output. |
+| `--crop x,y,width,height` | Sample only a rectangle within the image. |
+| `--invert` | Treat darker pixels as stronger marks. |
+| `--normalize` | Stretch contrast inside the crop using the 2nd and 99th percentiles. |
+| `--detail spectrum` | Include the full intensity matrix. Default for images. |
+| `--detail frames` | Return peak, centroid, width and flatness per column. |
+| `--detail summary` | Return the strongest bin and its level across the selection. |
+| `--detail events` | Merge adjacent columns with the same peak bin into ridges. |
+| `--start 10 --duration 5` | Select columns 10 through 14 after sampling. |
+| `--format json` | Default for images. Also supports `hem` and `csv`. |
+| `--max-tokens N` | Enforce a conservative ASCII byte limit. No model tokenizer runs. |
 
-A WAV is mixed to mono and analyzed with centred Hann windows, a radix-2 FFT
-and a −120 dBFS floor. The FFT size doubles from 256 until it covers 40 ms
-or reaches 8192 samples. The final CSV interval repeats the previous spacing.
-A single numeric row uses the hop, or one column for an image.
+Use `-` to read stdin. The decoder limits images to 24 million pixels.
+Stdin is buffered up to 64 MiB. Numerical CSV tables remain supported for
+comparison with existing data. A `column` header denotes intensity by bin.
+A `time_ms` header denotes supplied dBFS values by Hz. CSV inputs default
+to HEM events. Use `--format json --detail spectrum` for the matrix.
 
-Event names are heuristics. Peaks at or below −80 dBFS count as silence.
-Flatness of at least 25% suggests noise. Two supported overtones suggest a
-harmonic stack. Three moving peaks can form a sweep. A stable peak falling
-12 dB can indicate resonance. An isolated 18 dB jump can indicate a transient.
-Other peaks count as tones. Plot samples report ridges only.
-
-Input is buffered until EOF. Stdin accepts up to 64 MiB. Short WAV selections
-skip unrelated FFTs but still decode the file. Full spectra can consume
-substantial memory. Use short selections for detailed output.
+[Agent skill](skills/hemophone/SKILL.md) · [Fixture credits and transformations](spec/fixtures/papers/README.md)
 
 ## Verification
 
@@ -99,32 +78,25 @@ blood build --release -o hemophone
 python3 spec/cli.py
 ```
 
-Python uses only the standard library. The CLI checks include all 3,456 cells
-from the [three credited figures](spec/fixtures/papers/README.md), fixture hashes,
-WAV pipes, timestamps, invalid inputs and exact text output.
+The CLI suite compares 3,456 cells from three published PNGs with independent
+ImageMagick reference tables. Each panel must have a mean absolute error
+below two intensity units. Tests also cover orientation, inversion, crop
+bounds, malformed input, stdin and rejection of WAV files.
 
 ## Benchmark
 
-The release binary processed ten seconds of mono PCM in **42.71 ms** in
-events mode, about **234× real time** on this workload.
+The release binary read the full PNG from stdin, decoded it, sampled one
+panel and wrote the complete JSON matrix. Timings include process startup
+and output capture. Run `python3 bench/run.py` to reproduce the measurements.
 
-| Input | Detail | Median | Min–max | Output bytes |
-| --- | --- | ---: | ---: | ---: |
-| 48 × 24 [bat table](https://doi.org/10.1371/journal.pbio.3000658.g001) | summary | 6.90 ms | 6.31–11.44 ms | 89 |
-| 10 s WAV | events | 42.71 ms | 35.37–44.99 ms | 72 |
-| 10 s WAV | frames | 41.63 ms | 37.37–45.58 ms | 39,545 |
-| 10 s WAV | spectrum | 42.21 ms | 39.58–47.91 ms | 2,100,226 |
+| CC BY 4.0 figure | Image size | Median | Min–max | JSON bytes |
+| --- | ---: | ---: | ---: | ---: |
+| [Priyadarshani et al., 1b](https://doi.org/10.1371/journal.pone.0146790.g001) | 2665 × 3674 | 35.09 ms | 30.26–37.64 ms | 8,908 |
+| [Weineck et al., 1c](https://doi.org/10.1371/journal.pbio.3000658.g001) | 3503 × 2288 | 21.93 ms | 19.21–23.08 ms | 8,526 |
+| [Mac Aodha et al., 1c](https://doi.org/10.1371/journal.pcbi.1005995.g001) | 1414 × 2625 | 26.23 ms | 21.23–28.24 ms | 9,562 |
 
-Apple M4 Pro, macOS 27.3, Blood 0.0.21, Python 3.15.3. The executable
-was 301,190 bytes. Run `python3 bench/run.py` after the release build.
-Each row uses one warm-up and 15 fresh processes. Timing covers process
-startup, stdin transfer, analysis and stdout capture. The script checks
-every output against the warm-up. It generates the inputs outside the timer.
-
-The WAV contains seeded random 16-bit samples at 48 kHz with a 20 ms hop.
-Steady noise compresses to a single event. Recordings with many transitions
-will produce more text. The bat table comes from Weineck, García-Rosales
-and Hechavarría (2020), [figure 1c, CC BY 4.0](spec/fixtures/papers/README.md).
+Apple M4 Pro, macOS 27.3, Blood 0.0.21. Each row uses one warm-up and 15
+fresh processes. The script checks each result against the warm-up.
 
 ## License
 

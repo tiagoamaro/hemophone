@@ -68,7 +68,7 @@ priv fn report(data: Spectrum, opt: Options) -> str fails { Invalid } {
     let hi = lo
     while hi < fs.len() && fs[hi].at - opt.start < opt.duration { hi += 1 }
     if lo == hi { fail Invalid { reason: "empty selection" } }
-    let step = if fs.len() > 1 { fs[fs.len()-1].at - fs[fs.len()-2].at } else if data.image { 1 } else { opt.hop }
+    let step = if fs.len() > 1 { fs[fs.len()-1].at - fs[fs.len()-2].at } else if data.image { 1 } else { 20 }
     for mode in modes {
         let i = lo
         while i < hi {
@@ -104,7 +104,7 @@ priv fn report(data: Spectrum, opt: Options) -> str fails { Invalid } {
                 fs[i].level - fs[i-1].level >= 18 && fs[i].level - fs[j].level >= 18 {
                 tag = "transient"
             }
-            let end = if j < fs.len() { fs[j].at } else if data.end_ms > 0 { data.end_ms } else { fs[j-1].at + step }
+            let end = if j < fs.len() { fs[j].at } else { fs[j-1].at + step }
             if end - opt.start > opt.duration { end = opt.start + opt.duration }
             emit(mut out, opt.format, tag, fs[i].at, end, fs[best], j-i, fs[i].peak, fs[j-1].peak)
             if out.len() > opt.budget { fail Invalid { reason: "byte budget exceeded, reduce detail or duration" } }

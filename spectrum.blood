@@ -14,7 +14,6 @@ priv struct Frame {
 }
 
 priv struct Spectrum {
-    end_ms: u64 = 0
     image: bool
     axis: Vec<u64>
     frames: Vec<Frame>

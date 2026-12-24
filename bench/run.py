@@ -1,17 +1,15 @@
 """Measure whole CLI processes. Run after blood build -o hemophone."""
-import io
 from pathlib import Path
-import random
 import statistics
 import subprocess
 import time
-import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def measure(name, source, detail):
-    cmd = [ROOT / "hemophone", "-", "--detail", detail]
+def measure(name, crop, mode):
+    source = (ROOT / "spec/fixtures/papers" / f"{name}.g001.png").read_bytes()
+    cmd = [ROOT / "hemophone", "-", "--crop", crop, mode]
     reference = subprocess.check_output(cmd, input=source)
     times = []
     for _ in range(15):
@@ -20,16 +18,11 @@ def measure(name, source, detail):
         times.append((time.perf_counter_ns() - start) / 1e6)
         if result != reference:
             raise RuntimeError("Output changed between runs")
-    print(f"{name} {detail}: median {statistics.median(times):.2f} ms, "
+    print(f"{name}: median {statistics.median(times):.2f} ms, "
           f"range {min(times):.2f}–{max(times):.2f} ms, {len(reference)} bytes")
 
 
-# CC BY 4.0, Weineck et al. (2020), figure 1c. See spec/fixtures/papers/README.md.
-table = ROOT / "spec/fixtures/papers/pbio.3000658.g001.csv"
-measure("48x24", table.read_bytes(), "summary")
-buf = io.BytesIO()
-with wave.open(buf, "wb") as wav:
-    wav.setparams((1, 2, 48000, 0, "NONE", ""))
-    wav.writeframes(random.Random(42).randbytes(48000 * 10 * 2))
-for detail in ("events", "frames", "spectrum"):
-    measure("10s PCM", buf.getvalue(), detail)
+# CC BY 4.0. Figure credits and transformations in spec/fixtures/papers/README.md.
+measure("pone.0146790", "70,935,475,460", "--invert")
+measure("pbio.3000658", "1350,615,640,250", "--normalize")
+measure("pcbi.1005995", "245,842,1060,360", "--normalize")

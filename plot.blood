@@ -1,0 +1,87 @@
+namespace hemophone
+
+@derive(Copy)
+priv struct Rect { x: u64, y: u64, w: u64, h: u64 }
+
+priv fn panel(crop: str, w: u64, h: u64) -> Rect fails { Invalid } {
+    if crop.is_empty() { return Rect { x: 0, y: 0, w, h } }
+    let parts = crop.split(",")
+    if parts.len() != 4 { fail Invalid { reason: "expected --crop x,y,width,height" } }
+    let x = std.num.parse_u64(parts[0]) ?? w
+    let y = std.num.parse_u64(parts[1]) ?? h
+    let width = std.num.parse_u64(parts[2]) ?? 0
+    let height = std.num.parse_u64(parts[3]) ?? 0
+    if x >= w || y >= h || width == 0 || height == 0 || width > w-x || height > h-y {
+        fail Invalid { reason: "crop outside image" }
+    }
+    Rect { x, y, w: width, h: height }
+}
+
+// Rec. 709 luma in 16 bits. Transparent pixels contribute no signal.
+priv fn intensity(pic: image.Image, x: u64, y: u64, invert: bool) -> u64 {
+    let i = 4 * (y * pic.w.to_u64() + x)
+    let weighted = 2126 * pic.pixels[i].to_u64() + 7152 * pic.pixels[i+1].to_u64() + 722 * pic.pixels[i+2].to_u64()
+    let gray = (weighted * 257 + 5000) / 10000
+    let value = if invert { 65535 - gray } else { gray }
+    value * pic.pixels[i+3].to_u64() / 255
+}
+
+priv fn percentile(hist: Vec<u64>, rank: u64) -> u64 {
+    let count: u64 = 0
+    for i in 0..hist.len() {
+        count += hist[i]
+        if count > rank { return i }
+    }
+    65535
+}
+
+priv fn read_plot(bytes: [u8], opt: Options) -> Spectrum fails { Invalid } {
+    let pic = image.decode(bytes, image.Caps { max_pixels: 24000000 }) catch {
+        _ => fail Invalid { reason: "invalid, unsupported or oversized image" }
+    }
+    let box = panel(opt.crop, pic.w.to_u64(), pic.h.to_u64())?
+    let cols = std.num.min(box.w, 48)
+    let rows = std.num.min(box.h, 24)
+    let low: u64 = 0
+    let high: u64 = 65535
+    if opt.normalize {
+        let hist: Vec<u64> = []
+        for _ in 0..65536 { hist.push(0) }
+        for y in box.y..(box.y+box.h) {
+            for x in box.x..(box.x+box.w) {
+                hist[intensity(pic, x, y, opt.invert)] += 1
+            }
+        }
+        let n = box.w * box.h
+        let bottom = percentile(hist, n * 2 / 100)
+        let top = percentile(hist, n - 1 - n / 100)
+        if top > bottom {
+            low = bottom
+            high = top
+        }
+    }
+    let axis: Vec<u64> = []
+    for i in 1..=rows { axis.push(i) }
+    let frames: Vec<Frame> = []
+    for col in 0..cols {
+        let left = box.x + (col * box.w + cols/2) / cols
+        let right = box.x + ((col+1) * box.w + cols/2) / cols
+        let bins: Vec<i64> = []
+        for bin in 0..rows {
+            let row = rows - 1 - bin
+            let top = box.y + (row * box.h + rows/2) / rows
+            let bottom = box.y + ((row+1) * box.h + rows/2) / rows
+            let sum: u64 = 0
+            for y in top..bottom {
+                for x in left..right {
+                    let value = intensity(pic, x, y, opt.invert)
+                    sum += std.num.clamp(value, low, high) - low
+                }
+            }
+            let scale = (right-left) * (bottom-top) * (high-low)
+            bins.push(((sum * 255 + scale/2) / scale).to_i64())
+        }
+        frames.push(measure(col, axis, move bins, true))
+    }
+    Spectrum { image: true, axis: move axis, frames: move frames }
+}

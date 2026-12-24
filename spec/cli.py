@@ -1,12 +1,13 @@
 """Exercise the installed interface, including the CC BY tables in fixtures/papers/README.md."""
+import base64
 import csv
 import hashlib
-import io
+import struct
+import zlib
 import json
 from pathlib import Path
 import subprocess
 import unittest
-import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 PAPERS = ROOT / "spec/fixtures/papers"
@@ -17,7 +18,7 @@ def invoke(*args, data=None, success=True):
     if success:
         assert result.returncode == 0, result.stderr
     else:
-        assert result.returncode != 0 and not result.stdout and result.stderr, result
+        assert result.returncode == 2 and not result.stdout and result.stderr, result
     return result.stdout.decode()
 
 
@@ -47,23 +48,62 @@ class Interface(unittest.TestCase):
                                  [list(map(int, row[1:])) for row in rows[1:]])
                 self.assertEqual(got["records"][column]["level"], level)
 
-    def test_wav_duration(self):
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wav:
-            wav.setparams((2, 2, 8000, 0, "NONE", ""))
-            wav.writeframes(bytes(8 * 45 * 4))
-        self.assertEqual(invoke("-", data=buf.getvalue()),
-                         "HEM 1 time=ms frequency=Hz level=dBFS\n0..45 silence\n")
+    def test_png_panels(self):
+        # Independent box-filter references and credits in fixtures/papers/README.md.
+        for doi, crop, mode in [
+            ("pone.0146790", "70,935,475,460", "--invert"),
+            ("pbio.3000658", "1350,615,640,250", "--normalize"),
+            ("pcbi.1005995", "245,842,1060,360", "--normalize"),
+        ]:
+            path = PAPERS / f"{doi}.g001.png"
+            with self.subTest(doi=doi):
+                got = json.loads(invoke(path, "--crop", crop, mode))
+                self.assertEqual((got["time"], got["frequency"], got["level"]),
+                                 ("column", "bin", "intensity"))
+                self.assertEqual(got["axis"], list(range(1, 25)))
+                self.assertEqual(len(got["records"]), 48)
+                rows = list(csv.reader(path.with_suffix(".csv").read_text().splitlines()))
+                errors = [abs(actual - int(expected))
+                          for record, row in zip(got["records"], rows[1:], strict=True)
+                          for actual, expected in zip(record["bins"], row[1:], strict=True)]
+                self.assertLess(sum(errors) / len(errors), 2)
 
-    def test_pipe_with_unknown_lengths(self):
-        buf = io.BytesIO()
-        with wave.open(buf, "wb") as wav:
-            wav.setparams((1, 2, 8000, 0, "NONE", ""))
-            wav.writeframes(bytes(8000 * 2))
-        data = bytearray(buf.getvalue())
-        data[4:8] = data[40:44] = b"\xff" * 4
-        self.assertEqual(invoke("-", "--start", "55ms", "--duration", "50ms", data=data),
-                         "HEM 1 time=ms frequency=Hz level=dBFS\n60..105 silence\n")
+    def test_jpeg(self):
+        # Priyadarshani et al. (2016), CC BY 4.0, doi:10.1371/journal.pone.0146790.g001
+        # Grayscale JPEG of the 2x2 white margin at (100,100). See fixtures/papers/README.md.
+        jpeg = base64.b64decode(
+            "/9j/4AAQSkZJRgABAQIA7ADsAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkI"
+            "CQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAACAAIBAREA/8QAFAABAAAAAAAA"
+            "AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVB//2Q==")
+        result = json.loads(invoke("-", data=jpeg))
+        # Independent ImageMagick decode gives 254 for all four pixels.
+        self.assertEqual([r["bins"] for r in result["records"]], [[254, 254], [254, 254]])
+
+    def test_image_stdin_and_orientation(self):
+        def chunk(tag, body):
+            return (struct.pack(">I", len(body)) + tag + body
+                    + struct.pack(">I", zlib.crc32(tag + body)))
+
+        image = (b"\x89PNG\r\n\x1a\n"
+                 + chunk(b"IHDR", struct.pack(">IIBBBBB", 2, 2, 8, 0, 0, 0, 0))
+                 + chunk(b"IDAT", zlib.compress(bytes([0, 0, 255, 0, 128, 32])))
+                 + chunk(b"IEND", b""))
+        result = json.loads(invoke("-", data=image))
+        self.assertEqual([r["bins"] for r in result["records"]], [[128, 0], [32, 255]])
+        self.assertEqual(json.loads(invoke("-", "--crop", "1,0,1,2", "--invert",
+                                           data=image))["records"][0]["bins"], [223, 0])
+        invoke("-", "--crop", "1,1,2,1", data=image, success=False)
+        invoke("-", data=image[:30], success=False)
+        transparent = (image[:8]
+                       + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 6, 0, 0, 0))
+                       + chunk(b"IDAT", zlib.compress(bytes([0, 255, 255, 255, 0])))
+                       + chunk(b"IEND", b""))
+        self.assertEqual(json.loads(invoke("-", data=transparent))["records"][0]["bins"], [0])
+
+    def test_audio_is_out_of_scope(self):
+        data = struct.pack("<4sI4s4sIHHIIHH4sIh", b"RIFF", 38, b"WAVE", b"fmt ",
+                           16, 1, 1, 8000, 16000, 2, 16, b"data", 2, 0)
+        invoke("-", data=data, success=False)
 
     def test_csv_selection(self):
         rows = invoke("-", "--start", "0.02s", "--duration", "10ms", "--format", "csv",

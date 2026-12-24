@@ -2,10 +2,12 @@ namespace hemophone
 
 priv struct Options {
     path: str = "-"
+    crop: str = ""
+    invert: bool = false
+    normalize: bool = false
     input: str = "auto"
     format: str = "hem"
     detail: str = "events"
-    hop: u64 = 20
     start: u64 = 0
     duration: u64 = std.u64.MAX
     budget: u64 = std.u64.MAX
@@ -33,21 +35,29 @@ priv fn options(args: Vec<str>) -> Options fails { Invalid } {
             seen = true
             continue
         }
+        if key == "--invert" {
+            opt.invert = true
+            continue
+        }
+        if key == "--normalize" {
+            opt.normalize = true
+            continue
+        }
         if i == args.len() { fail Invalid { reason: "missing value for $key" } }
         let value = args[i]
         i += 1
         match key {
+            "--crop" => opt.crop = value.clone()
             "--format" => opt.format = value.clone()
             "--detail" => opt.detail = value.clone()
             "--input" => opt.input = value.clone()
-            "--resolution" => opt.hop = number(value)?
             "--start" => opt.start = number(value)?
             "--duration" => opt.duration = number(value)?
             "--max-tokens" => opt.budget = std.num.parse_u64(value) ?? 0
             _ => fail Invalid { reason: "unknown option $key" }
         }
     }
-    if !"hem,json,csv".split(",").contains(opt.format) || !"auto,wav,spectrogram".split(",").contains(opt.input) {
+    if !"hem,json,csv".split(",").contains(opt.format) || !"auto,image,spectrogram".split(",").contains(opt.input) {
         fail Invalid { reason: "unknown format or input" }
     }
     for mode in opt.detail.split(",") {
@@ -63,13 +73,18 @@ priv fn execute(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Inva
     let bytes = if opt.path == "-" {
         std.bytes.Bytes.into_vec(std.sys.Stdio.read_all_bytes(67108864)?)
     } else { std.sys.Fs.read(opt.path)? }
-    let wav = opt.input == "wav" || (opt.input == "auto" && bytes.len() >= 4 && std.text.from_utf8_lossy(bytes[0..4]) == "RIFF")
-    let data = if wav {
-        if opt.path == "-" { finish_pipe(mut bytes) }
-        read_wave(bytes, opt)?
+    let raster = opt.input == "image" || (opt.input == "auto" && bytes.len() >= 4 &&
+        (std.bytes.load_u32_le(bytes, 0) == 0x474e5089 || (bytes[0] == 255 && bytes[1] == 216)))
+    if !raster && (opt.invert || opt.normalize || !opt.crop.is_empty()) {
+        fail Invalid { reason: "plot options require an image" }
+    }
+    let data = if raster {
+        if !args.contains("--format") { opt.format = "json" }
+        if !args.contains("--detail") { opt.detail = "spectrum" }
+        read_plot(bytes, opt)?
     } else {
         let text = std.text.from_utf8(bytes) catch {
-            std.Malformed { .. } => fail Invalid { reason: "expected WAV or numerical CSV" }
+            std.Malformed { .. } => fail Invalid { reason: "expected PNG, JPEG or numerical CSV" }
         }
         parse_table(text)?
     }
@@ -80,7 +95,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.contains("--help") || args.is_empty() {
-            std.sys.Stdio.eprintln("hemophone FILE|- [--input auto|wav|spectrogram] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start TIME] [--duration TIME] [--resolution TIME] [--max-tokens N]")
+            std.sys.Stdio.eprintln("hemophone FILE|- [--input auto|image|spectrogram] [--crop x,y,width,height] [--invert] [--normalize] [--detail summary|events|frames|spectrum] [--format hem|json|csv] [--start TIME] [--duration TIME] [--max-tokens N]")
             return 0
         }
         try {

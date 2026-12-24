@@ -1,18 +1,16 @@
 ---
 name: hemophone
-description: Inspect a local WAV or numerical spectrogram with Hemophone for acoustic timing, spectral changes and peaks.
+description: Read spectrogram images into JSON for text-only analysis of frequency patterns over time.
 ---
 
-Run from the checkout. Build once with `blood pkg fetch && blood build --release -o hemophone`.
-Keep recordings local.
+Build once from the repository root with `blood pkg fetch && blood build --release -o hemophone`.
 
-1. Run `./hemophone "$file" --detail summary,events --max-tokens 4000`.
-2. Read the units in the header. If the budget fails, retry with summary alone and query shorter ranges.
-3. Zoom with `./hemophone "$file" --start 1s --duration 200ms --detail frames --format json`.
-4. Request `--detail spectrum` only for short ranges. Match each bin to its axis entry.
-5. Report intervals, units and uncertainty. A peak can be an overtone. Event labels cannot establish a transcript, species or source identity.
+1. Start with `./hemophone "$plot" --detail summary` on a PNG or JPEG.
+2. For a labelled panel use `--crop x,y,width,height` in original pixels from the top left. Exclude labels and legends.
+3. Add `--invert` for dark traces on a pale background. Use `--normalize` only for relative contrast within a crop.
+4. Omit `--detail` for the JSON matrix. Use `--start 10 --duration 5` for columns 10 through 14.
+5. Read columns left to right and bins bottom to top. Match each bins array to axis. Report intensity in 0–255 units.
 
-For tables starting with `column`, use bare column numbers for start and duration.
+The CLI cannot read audio. Never infer seconds, Hz, dB or a species from pixel brightness alone.
 Cite the [authors, figure DOI and CC BY 4.0 terms](../../spec/fixtures/papers/README.md)
-when reporting results from the paper fixtures. Intensity is a pixel score.
-Use the CSV alongside each PNG. The CLI cannot recover axes from plot images.
+when reporting results from the paper fixtures.
