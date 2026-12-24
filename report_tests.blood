@@ -1,0 +1,7 @@
+namespace hemophone
+
+test "merge stable peaks and retain the silence boundary" {
+    let data = parse_table("time_ms,100,200\n0,-90,-90\n20,-10,-70\n40,-9,-75")?
+    let text = report(data, Options {})?
+    assert text == "HEM 1 time=ms frequency=Hz level=dBFS\n0..20 silence\n20..60 tone peak=100 level=-9\n"
+}

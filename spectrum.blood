@@ -1,0 +1,88 @@
+namespace hemophone
+
+priv struct Invalid { reason: str }
+
+priv struct Frame {
+    at: u64
+    peak: u64
+    level: i64
+    centroid: u64
+    width: u64
+    flatness: u64
+    bins: Vec<i64>
+}
+
+priv struct Spectrum {
+    end_ms: u64 = 0
+    image: bool
+    axis: Vec<u64>
+    frames: Vec<Frame>
+}
+
+priv fn measure(at: u64, axis: Vec<u64>, move bins: Vec<i64>, image: bool) -> Frame {
+    let best: u64 = 0
+    let total = 0.0
+    let first = 0.0
+    let second = 0.0
+    let logs = 0.0
+    for i in 0..bins.len() {
+        if bins[i] > bins[best] { best = i }
+        let v = bins[i].to_f64()
+        let power = if image { v } else { std.f64.pow(10.0, v / 10.0) }
+        let freq = axis[i].to_f64()
+        total += power
+        first += freq * power
+        second += freq * freq * power
+        logs += std.f64.log10(std.num.max(power, 1.0e-20))
+    }
+    let n = bins.len().to_f64()
+    let mean = first / std.num.max(total, 1.0e-20)
+    let variance = second / std.num.max(total, 1.0e-20) - mean * mean
+    let ratio = if total == 0.0 { 0.0 } else { std.f64.pow(10.0, logs / n) * n / total }
+    Frame {
+        at
+        peak: axis[best]
+        level: bins[best]
+        centroid: std.f64.round(mean).to_u64()
+        width: std.f64.round(std.f64.sqrt(std.num.max(0.0, variance))).to_u64()
+        flatness: std.f64.round(ratio * 100.0).to_u64()
+        bins: move bins
+    }
+}
+
+priv fn parse_table(text: str) -> Spectrum fails { Invalid } {
+    let rows = text.trim().lines()
+    if rows.len() < 2 { fail Invalid { reason: "expected a header and data" } }
+    let header = rows[0].split(",")
+    let image = header[0] == "column"
+    if header.len() < 2 || (!image && header[0] != "time_ms") {
+        fail Invalid { reason: "expected time_ms or column followed by bin centres" }
+    }
+    let axis: Vec<u64> = []
+    let frames: Vec<Frame> = []
+    for i in 1..header.len() {
+        let f = std.num.parse_u64(header[i].trim()) ?? 10000001
+        if f > 10000000 || (i > 1 && f <= axis[i - 2]) {
+            fail Invalid { reason: "expected increasing integer frequencies or bin indices" }
+        }
+        axis.push(f)
+    }
+    for i in 1..rows.len() {
+        let cells = rows[i].split(",")
+        if cells.len() != header.len() { fail Invalid { reason: "wrong cell count on row ${i + 1}" } }
+        let at = std.num.parse_u64(cells[0].trim()) ?? std.u64.MAX
+        if at > 1000000000000 || (i > 1 && at <= frames[i - 2].at) {
+            fail Invalid { reason: "expected increasing row positions" }
+        }
+        let bins: Vec<i64> = []
+        for j in 1..cells.len() {
+            let v = std.num.parse_f64(cells[j].trim()) ?? 999.0
+            if !v.is_finite() || (image && (v < 0.0 || v > 255.0)) || (!image && (v < -200.0 || v > 60.0)) {
+                fail Invalid { reason: "invalid level on row ${i + 1}" }
+            }
+            bins.push(std.f64.round(v).to_i64())
+        }
+        frames.push(measure(at, axis, move bins, image))
+    }
+    Spectrum { image, axis: move axis, frames: move frames }
+}
